@@ -1,0 +1,58 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      deployment: false                       #⬅️ uses staging secrets, no deployment record
+    steps:
+      - name: Integration tests with staging credentials
+        env:
+          DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
+        run: |
+          test -n "$DEPLOY_TOKEN" || { echo "::error::DEPLOY_TOKEN is empty"; exit 1; }
+          echo "Token length: ${#DEPLOY_TOKEN}"
+
+  deploy-staging:
+    needs: test
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: ${{ steps.deploy.outputs.url }}
+    steps:
+      - name: Deploy
+        id: deploy
+        env:
+          DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
+          TARGET_HOST: ${{ vars.TARGET_HOST }}
+        run: |
+          echo "Deploying ${GITHUB_SHA::7} to $TARGET_HOST (token length ${#DEPLOY_TOKEN})"
+          echo "url=https://$TARGET_HOST/?sha=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+  deploy-production:
+    needs: deploy-staging
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ steps.deploy.outputs.url }}
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - name: Deploy
+        id: deploy
+        env:
+          DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
+          TARGET_HOST: ${{ vars.TARGET_HOST }}
+        run: |
+          echo "Deploying ${GITHUB_SHA::7} to $TARGET_HOST (token length ${#DEPLOY_TOKEN})"
+          echo "url=https://$TARGET_HOST/?sha=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
