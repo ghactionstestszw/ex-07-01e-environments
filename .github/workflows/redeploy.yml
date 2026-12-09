@@ -32,13 +32,14 @@ jobs:
             [[ "$VERSION" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::version must be a full 40-char SHA"; exit 1; }
             SHA="$VERSION"
           else
-            # deployments are returned newest first; take the 2nd one whose latest status is "success"
-            SHA=""; FOUND=0
+            # deployments are returned newest first; the newest successful one is the current
+            # version, the next successful one with a DIFFERENT sha is the previous version
+            SHA=""; CURRENT=""
             for row in $(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=$TARGET&per_page=30" --jq '.[] | "\(.id):\(.sha)"'); do
               STATE=$(gh api "repos/$GITHUB_REPOSITORY/deployments/${row%%:*}/statuses?per_page=1" --jq '.[0].state')
               if [ "$STATE" = "success" ] || [ "$STATE" = "inactive" ]; then
-                FOUND=$((FOUND+1))
-                [ "$FOUND" -eq 2 ] && { SHA="${row##*:}"; break; }
+                if [ -z "$CURRENT" ]; then CURRENT="${row##*:}"
+                elif [ "${row##*:}" != "$CURRENT" ]; then SHA="${row##*:}"; break; fi
               fi
             done
             [ -n "$SHA" ] || { echo "::error::No previous successful deployment of $TARGET"; exit 1; }
